@@ -1,0 +1,7 @@
+{
+  "scenarioId": "12-a",
+  "events": [
+    {"id": "draft-1", "type": "submit", "plan": {"action": "preview", "orderedIds": ["C", "B"], "scope": "title"}},
+    {"id": "confirmation-1", "type": "confirm", "revision": 1}
+  ]
+}
