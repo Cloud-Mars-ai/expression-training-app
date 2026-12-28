@@ -12,11 +12,13 @@ from starlette.responses import JSONResponse
 from qiyuan_cloud.dialogue_model import DialogueModel
 from qiyuan_cloud.practice import Practice
 from qiyuan_cloud.scenes import SceneService
+from qiyuan_cloud.team import TeamReports
 
 
 def create_server(data: Path) -> FastMCP:
     server = FastMCP('Shiyu', stateless_http=True, json_response=True, log_level='WARNING')
     practice = Practice(data / 'practice.db')
+    server.add_tool(TeamReports(data / 'team-reports').export_team, description='经同意后导出匿名团队线索统计')
     scenes = SceneService()
     model = DialogueModel.configured()
     server.add_tool(practice.pick_exercise, description='领取复述、结构化表达或即兴题目')

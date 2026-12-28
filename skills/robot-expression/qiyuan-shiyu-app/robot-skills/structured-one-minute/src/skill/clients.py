@@ -65,6 +65,8 @@ def _runtime_setting(robot, name, default=""):
             except TypeError:
                 try:
                     config = getter(name)
+                    if isinstance(config, str) and config.strip():
+                        return config.strip()
                 except Exception:
                     config = None
             except Exception:
@@ -133,13 +135,14 @@ class RobotIO(object):
                 ok = sync_fn(text, 6, True, 60.0)
             if ok is False:
                 self._record("tts_failed", text=text)
-            return
+                return False
+            return True
         play_fn = getattr(self.robot, "play_tts", None)
         if callable(play_fn):
             ok = play_fn(text)
             if ok is False:
                 self._record("tts_failed", text=text)
-                return
+                return False
             wait_fn = getattr(self.robot, "wait", None)
             if callable(wait_fn):
                 try:
@@ -148,6 +151,8 @@ class RobotIO(object):
                 except (TypeError, ValueError):
                     pass
             self._wait_tts(text)
+            return True
+        return False
 
     def _t1_form(self):
         getter = getattr(self.robot, "get_t1_robot_form", None)
@@ -169,7 +174,7 @@ class RobotIO(object):
         if text.isdigit():
             return [int(text)]
         form = self._t1_form()
-        env_model = (os.environ.get(ROBOT_MODEL_ENV) or "").strip().lower()
+        env_model = _runtime_setting(self.robot, ROBOT_MODEL_ENV).lower()
         if env_model == "q1":
             model = "q1"
         elif env_model == "t1":
@@ -204,12 +209,14 @@ class RobotIO(object):
                     if result is not False:
                         return
         play_action = getattr(self.robot, "play_action", None)
-        if callable(play_action):
-            play_action(name)
-            return
         play_preset = getattr(self.robot, "play_preset_motion", None)
-        if callable(play_preset):
-            play_preset(name)
+        for fallback in (play_action, play_preset):
+            if callable(fallback):
+                try:
+                    if fallback(name) is not False:
+                        return
+                except Exception:
+                    continue
 
     def listen(self, timeout):
         self._record("listen", timeout=timeout)
@@ -223,8 +230,10 @@ class RobotIO(object):
                 heard = wait_fn("asr_heard", timeout)
             except (TypeError, ValueError):
                 return empty
-            if isinstance(heard, dict):
-                return _normalize_listen_result(heard)
+            if isinstance(heard, (dict, str, list)):
+                normalized = _normalize_listen_result(heard)
+                if normalized['transcript'] and normalized['transcript'] != 'asr_heard':
+                    return normalized
             if not heard:
                 return empty
             try:
@@ -287,7 +296,9 @@ def _split_endpoint(url):
 def _decode_http_response(response):
     # 兼容 SDK 可能返回的 (status, headers, body)、字典、响应对象和原始文本。
     if isinstance(response, tuple):
-        response = response[-1]
+        if response and isinstance(response[0], int) and response[0] >= 400:
+            raise McpError("MCP HTTP %s" % response[0])
+        response = response[-1] if response else None
     status = getattr(response, "status_code", None)
     if status is not None and int(status or 0) >= 400:
         raise McpError("MCP HTTP %s" % status)
@@ -365,6 +376,8 @@ class McpHttpClient(object):
                 return post(*args, **kwargs)
             except TypeError as exc:
                 last_error = exc
+            except Exception as exc:
+                raise McpError("训练服务请求失败") from exc
         raise McpError("机器人 http_post 接口参数不匹配: %s" % last_error)
 
     def _post(self, payload):
@@ -380,7 +393,10 @@ class McpHttpClient(object):
         }
         if self.token:
             headers["authorization"] = "Bearer " + self.token
-        response = _decode_http_response(self._http_post(data, headers))
+        try:
+            response = _decode_http_response(self._http_post(data, headers))
+        except (ValueError, TypeError) as exc:
+            raise McpError("训练服务响应无效") from exc
         if response is None:
             return None
         if isinstance(response, dict) and response.get("error"):
@@ -413,8 +429,8 @@ class McpHttpClient(object):
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments or {}},
         })
-        if response is None:
-            raise McpError("MCP returned no result")
+        if not isinstance(response, dict):
+            raise McpError("MCP returned no structured result")
         return response
 
 

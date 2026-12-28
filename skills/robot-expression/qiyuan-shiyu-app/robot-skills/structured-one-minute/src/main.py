@@ -22,8 +22,18 @@ def _write_log(message):
 
 def main():
     robot_io = RobotIO(robot)
-    # 统一入口和六个单项包都先完成数据上传告知，避免用户在不知情时进入训练。
-    robot_io.speak(DATA_NOTICE)
+    local = SKILL_ID in ('S7', 'S8', 'S9', 'S10')
+    notice = DATA_NOTICE
+    if local:
+        notice = '本项在本机分析转写，不向拾语上传原话或录音。可以说退出。'
+    elif SKILL_ID == 'HUB':
+        notice = '讲解、观点和演讲在本机分析。其他项目会将转写文字发送给拾语，不上传录音。可以说退出。'
+    if robot_io.speak(notice) is False:
+        return
+    if local:
+        client = build_mcp_client(robot) if SKILL_ID == 'S10' else None
+        run(robot_io, client, SKILL_ID, '')
+        return
     configured = _configured_user(robot)
     user = configured
     try:
@@ -46,5 +56,5 @@ def main():
         robot_io.speak('已退出本次训练。')
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' or 'robot' in globals():
     main()

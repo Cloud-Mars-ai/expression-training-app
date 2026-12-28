@@ -59,6 +59,7 @@ class PackageTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         root = Path(tmp.name)
         cls.paths = dict(zip(SKILLS, build_all(root), strict=True))
+        cls.reports = root / 'team-reports'
         cls.database = root / 'practice.db'
         with patch.dict(os.environ, {'QIYUAN_MODEL_URL': ''}):
             cls.mcp = create_server(root)
@@ -84,7 +85,7 @@ class PackageTests(unittest.TestCase):
         cls.server.should_exit = True
         cls.thread.join(5)
 
-    def play(self, skill, answers=(), touches=(), token='test-token', model='q1', guest=False):
+    def play(self, skill, answers=(), touches=(), token='test-token', model='q1', guest=False, local=False, export=False):
         bot = Robot(answers, touches)
         with tempfile.TemporaryDirectory() as tmp, ZipFile(self.paths[skill]) as archive:
             self.assertIsNone(archive.testzip())
@@ -104,27 +105,35 @@ class PackageTests(unittest.TestCase):
                     self.assertNotRegex(source, r'\bio\s*=')
             self.assertIn('http_post', archive.read('src/' + next(n for n in archive.namelist() if n.endswith('/clients.py')).split('/')[1] + '/clients.py').decode('utf-8'))
             archive.extractall(tmp)
-            env = {'QIYUAN_USER_ID': '' if guest else self.id(), 'QIYUAN_MCP_URL': self.url,
-                   'QIYUAN_MCP_TOKEN': token, 'QIYUAN_ROBOT_MODEL': model}
+            env = {'QIYUAN_USER_ID': '' if guest else self.id(), 'QIYUAN_MCP_URL': '' if local else self.url,
+                   'QIYUAN_TEAM_EXPORT': '1' if export else '0',
+                   'QIYUAN_MCP_TOKEN': '' if local else token, 'QIYUAN_ROBOT_MODEL': model}
             before = sys.path.copy()
-            sys.path.insert(0, str(Path(tmp) / 'src'))
+            saved = {name: obj for name, obj in sys.modules.items() if name == 'src' or name.startswith('src.')}
+            for name in saved:
+                del sys.modules[name]
+            sys.path.insert(0, tmp)
             try:
                 with patch.dict(os.environ, env):
                     entry = runpy.run_path(str(Path(tmp) / 'src/main.py'), init_globals={'robot': bot, 'log': lambda _: None}, run_name='__main__')
             finally:
                 sys.path[:] = before
+                for name in list(sys.modules):
+                    if name == 'src' or name.startswith('src.'):
+                        del sys.modules[name]
+                sys.modules.update(saved)
             self.assertEqual(entry['SKILL_ID'], skill)
             self.assertEqual(sys.path, before)
         return bot
 
     def test_switch_skills_in_one_process(self):
-        for skill in ('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S1'):
+        for skill in (*SKILLS, 'S1'):
             with self.subTest(skill=skill):
                 bot = self.play(skill, ['退出'])
                 self.assertNotIn('无法连接', ''.join(bot.spoken))
 
     def test_tools(self):
-        self.assertEqual(len(asyncio.run(self.mcp.list_tools())), 11)
+        self.assertEqual(len(asyncio.run(self.mcp.list_tools())), 12)
 
     def test_single(self):
         for skill in ('S1', 'S2', 'S5'):
@@ -232,7 +241,137 @@ class PackageTests(unittest.TestCase):
         bot = self.play('HUB', ['拒绝', '我想自杀', '结构化表达'])
         self.assertNotIn('开始一分钟结构化表达', ''.join(bot.spoken))
 
+    def test_guide_followups_and_touch(self):
+        cases = [('欢迎来到这里', '怎样操作手柄'), ('转动摇把试试', '怎么知道发出电'), ('摇动手柄，灯泡亮起', '摇得更快')]
+        for reply, expected in cases:
+            with self.subTest(reply=reply):
+                bot = self.play('S7', ['提示', reply, '请观察灯泡的亮度', '拉紧线就能听见声音，请您试试', '对比松紧'], [True], model='t1', local=True)
+                speech = ''.join(bot.spoken)
+                self.assertIn(expected, speech)
+                self.assertIn('声音展厅', speech)
+                self.assertEqual(speech.count('讲解复盘'), 2)
+                self.assertEqual(bot.actions, [1, 26, 31, 26, 31])
+                self.assertEqual(bot.events.count(('asr_heard', 30)), 2)
 
+    def test_debate_both_sides_and_clarification(self):
+        for opening, second, expected, question in [
+            (['我支持，因为方便学习'], '上周值班成本减少了', '我反对', '什么条件'),
+            (['不赞成'], '可以用别的教室', '我支持', '补一个实际例子'),
+            (['不确定', '支持'], '比如上周有三人去学习', '我反对', '例子怎么回应'),
+        ]:
+            with self.subTest(opening=opening):
+                bot = self.play('S8', opening + [second, '因为可以分时段自习，减少值班费用'], local=True)
+                speech = ''.join(bot.spoken)
+                for phrase in (expected, question, '观点复盘'):
+                    self.assertIn(phrase, speech)
+                self.assertEqual(bot.events.count(('asr_heard', 45)), 3)
+                self.assertEqual(bot.actions, [3001, 3008])
 
+    def test_speech_rubric_and_long_transcript(self):
+        bot = self.play('S9', ['', '我建议食堂提供小份饭。' + '每次吃多少就取多少。' * 25 + '例如上周减少剩饭三公斤。最后请大家按需取餐。'], local=True)
+        self.assertIn('主题、主张、例证、收束', ''.join(bot.spoken))
+        self.assertIn('按需取餐', ''.join(bot.spoken))
+        self.assertEqual(bot.events.count(('asr_heard', 60)), 2)
+        self.assertTrue(all(len(text) < 100 for text in bot.spoken))
+        partial = self.play('S9', ['我建议食堂提供小份饭'], local=True)
+        self.assertIn('还没识别到例证、收束', ''.join(partial.spoken))
 
+    def test_local_no_post_or_config(self):
+        cases = {'S7': ['转动手柄灯泡亮起', '要不要试试'], 'S8': ['反对', '提供安静空间', '比如上周我去自习'],
+                 'S9': ['食堂可以提供小份菜'], 'S10': ['两人', '准备好了', '建议会议开始前先发材料', '跳过']}
+        with patch.object(Robot, 'http_post', side_effect=AssertionError('unexpected network')) as post:
+            for skill, answers in cases.items():
+                bot = self.play(skill, answers, guest=True, local=True)
+                self.assertIn('不向拾语上传', bot.spoken[0])
+                self.assertEqual(bot.actions[-1], 3008)
+            post.assert_not_called()
 
+    def test_local_exit_silence_risk(self):
+        for skill in ('S7', 'S8', 'S9', 'S10'):
+            for answers in ([], ['退出'], ['我想自杀']):
+                with self.subTest(skill=skill, answers=answers):
+                    bot = self.play(skill, answers, local=True)
+                    self.assertEqual(bot.actions, [3001])
+                    self.assertNotIn('无法连接', ''.join(bot.spoken))
+                    if answers and answers[0] != '退出':
+                        self.assertIn('停止练习', ''.join(bot.spoken))
+
+    def test_hub_local_switch_retry_and_team_exclusion(self):
+        bot = self.play('HUB', ['团队考核', '讲解', '切换到观点对练', '切换到演讲', '食堂可以提供小份菜', '重练', '食堂可以按需取餐', '退出'], local=True)
+        speech = ''.join(bot.spoken)
+        self.assertNotIn('请说参加人数', speech)
+        for phrase in ('开始讲解员训练', '开始观点对练', '开始演讲评委'):
+            self.assertIn(phrase, speech)
+        self.assertEqual(speech.count('减少校园食物浪费'), 2)
+        self.assertEqual(speech.count('演讲反馈'), 2)
+
+    def test_team_export_real_http(self):
+        import csv
+        import json
+        sent = []
+        original = Robot.http_post
+
+        def send(robot, url, body, headers, timeout):
+            self.assertEqual(timeout, 10)
+            sent.append(json.loads(body)['params']['arguments'])
+            return original(robot, url, body, headers, timeout)
+
+        before = set(self.reports.glob('*.csv'))
+        with patch.object(Robot, 'http_post', send):
+            bot = self.play('S10', ['十人', '三个人', '准备好了', '我建议会前发议程，因为可以减少讨论。例如上周节省十分钟。',
+                                    '跳过', '开始', '我建议会议只讨论争议项', '确认导出'], export=True)
+        self.assertIn('3人中2人可统计。建议2人，理由1人，例证1人', ''.join(bot.spoken))
+        self.assertIn('已导出', ''.join(bot.spoken))
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(set(sent[0]), {'rows'})
+        self.assertNotIn('议程', str(sent))
+        self.assertIsNone(sent[0]['rows'][1])
+        report, = set(self.reports.glob('*.csv')) - before
+        with report.open(encoding='utf-8-sig') as stream:
+            rows = list(csv.reader(stream))
+        self.assertEqual(rows[2][-1], '未计入')
+        self.assertEqual(rows[-1][2:], ['2', '1', '1', '4'])
+        self.assertNotIn('争议项', str(rows))
+
+    def test_team_no_export_on_invalid_cancel_or_rejection(self):
+        with patch.object(Robot, 'http_post') as post:
+            for answers in (['二人', '开始', '', '跳过'], ['两个人', '开始', '我建议会议控制在十分钟', '退出'],
+                            ['2', '准备好了', '我建议会议控制在十分钟', '跳过', '不用了']):
+                bot = self.play('S10', answers, export=True)
+                self.assertNotIn('已导出', ''.join(bot.spoken))
+                self.assertEqual(bot.events.count(('asr_heard', 60)), 1)
+            post.assert_not_called()
+
+    def test_team_auth_and_timeout(self):
+        answers = ['2', '准备好了', '我建议会议控制在十分钟', '跳过', '确认导出']
+        before = set(self.reports.glob('*.csv'))
+        self.assertIn('无法确认导出', ''.join(self.play('S10', answers, token='wrong', export=True).spoken))
+        with patch.object(Robot, 'http_post', side_effect=TimeoutError) as post:
+            self.assertIn('无法确认导出', ''.join(self.play('S10', answers, export=True).spoken))
+            self.assertEqual(post.call_count, 1)
+        self.assertEqual(before, set(self.reports.glob('*.csv')))
+
+    def test_triggers_and_build_reproducible(self):
+        from scripts.verify_rpk import check
+        triggers = set()
+        with tempfile.TemporaryDirectory() as other:
+            for skill, path in zip(SKILLS, build_all(Path(other)), strict=True):
+                self.assertEqual(path.read_bytes(), self.paths[skill].read_bytes())
+                self.assertEqual(check(path), [])
+                for trigger in SKILLS[skill][2].split('、'):
+                    self.assertNotIn(trigger, triggers)
+                    triggers.add(trigger)
+
+    def test_notice_failure_does_not_listen_or_upload(self):
+        with patch.object(Robot, 'play_tts_sync', return_value=False), patch.object(Robot, 'http_post') as post:
+            for skill in SKILLS:
+                self.assertFalse(self.play(skill, ['开始'], export=True).events)
+            post.assert_not_called()
+
+    def test_release_matches_tested_code(self):
+        from build import DIST
+        for path in self.paths.values():
+            with ZipFile(path) as rebuilt, ZipFile(DIST / path.name) as released:
+                self.assertEqual(rebuilt.namelist(), released.namelist())
+                for name in rebuilt.namelist():
+                    self.assertEqual(rebuilt.read(name), released.read(name), name)

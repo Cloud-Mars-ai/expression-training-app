@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import hashlib
 import json
 import re
 import zipfile
 from pathlib import Path
 
-EXPECTED = {"cfg/pkg.yaml", "skill.md", "README.md", "src/__init__.py"}
+ROOT = Path(__file__).resolve().parents[1]
+EXPECTED = {"src/main.py", "cfg/pkg.yaml", "skill.md", "README.md", "src/__init__.py"}
 FORBIDDEN = ("urllib", "import sys", "sys.path")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -35,6 +38,9 @@ def check(path: Path) -> list[str]:
     python_text = ""
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
+        package_name = ''
+        if len(names) != len(archive.namelist()) or archive.testzip():
+            errors.append('重复成员或 CRC 错误')
         missing = EXPECTED - names
         if missing:
             errors.append(f"缺少文件: {sorted(missing)}")
@@ -45,6 +51,8 @@ def check(path: Path) -> list[str]:
             if meta.get("pkg_type") != "app":
                 errors.append(f"pkg_type 不是 app: {meta.get('pkg_type')!r}")
             package_name = str(meta.get("package_name", ""))
+            if path.name != f"{package_name}-{meta.get('version')}.rpk":
+                errors.append('文件名与包元数据不符')
             if not SLUG.fullmatch(package_name):
                 errors.append(f"package_name 不是英文 slug: {package_name!r}")
         if "skill.md" in names:
@@ -53,13 +61,23 @@ def check(path: Path) -> list[str]:
                 errors.append("skill.md 缺少 front matter")
             else:
                 match = re.search(r"(?m)^name:\s*([^\s]+)\s*$", head[1])
-                if not match or not SLUG.fullmatch(match.group(1)):
+                if not match or not SLUG.fullmatch(match.group(1)) or match.group(1) != package_name:
                     errors.append("skill.md 的 name 不是英文 slug")
         for name in names:
             if not name.endswith((".py", ".md", ".yaml", ".json")):
                 continue
             text = archive.read(name).decode("utf-8", errors="replace")
             if name.endswith(".py"):
+                tree = ast.parse(text)
+                if re.search(r'\bio\b', text):
+                    errors.append(f'{name} 含独立的 io')
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ImportFrom):
+                        mod = node.module or ''
+                        if node.level or (name == 'src/main.py' and not mod.startswith('src.')):
+                            errors.append(f'{name} 包内导入未从 src 开始: {mod}')
+                        if mod.startswith('src.') and not any(mod.replace('.', '/') + ext in names for ext in ('.py', '/__init__.py')):
+                            errors.append(f'{name} 找不到 {mod}')
                 python_text += text + "\n"
             for token in FORBIDDEN:
                 if token in text:
@@ -71,15 +89,18 @@ def check(path: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("directory", nargs="?", type=Path, default=Path(__file__).parents[1] / "dist")
+    parser.add_argument("directory", nargs="?", type=Path, default=ROOT / "dist" / "0.4.0")
     args = parser.parse_args()
     packages = sorted(args.directory.glob("*.rpk"))
-    if len(packages) != 7:
-        print(f"FAIL: expected 7 .rpk files, found {len(packages)}")
+    manifest = json.loads((ROOT / 'SHA256SUMS.json').read_text(encoding='utf8'))
+    if len(packages) != 11 or {p.name for p in packages} != set(manifest):
+        print(f"FAIL: expected 11 manifest-matched .rpk files, found {len(packages)}")
         return 1
     failures = 0
     for package in packages:
         errors = check(package)
+        if hashlib.sha256(package.read_bytes()).hexdigest() != manifest[package.name]:
+            errors.append('SHA-256 不匹配')
         if errors:
             failures += 1
             print(f"FAIL {package.name}")
@@ -96,4 +117,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

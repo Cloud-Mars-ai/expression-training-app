@@ -115,7 +115,10 @@ def run(robot_io, client, skill, user_id, hub=False):
 
     robot_io.action('greet')
     try:
-        if skill in ('S3', 'S4'):
+        if skill in ('S7', 'S8', 'S9', 'S10'):
+            from .advanced import run_local
+            result = run_local(robot_io, client, skill, hub)
+        elif skill in ('S3', 'S4'):
             result = dialogue(robot_io, call, skill)
         else:
             result = practice(robot_io, call, skill, hub=hub)

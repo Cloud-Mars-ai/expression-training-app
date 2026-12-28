@@ -1,9 +1,13 @@
 {
-  "boundary-practice-0.3.2.rpk": "d562d811bcb7956a2c7d90e4226a94563e106ee1750b64289c732dd14a1b1954",
-  "interview-followup-0.3.2.rpk": "6f0c0197d1982416a7607c66b5a828fc313bc82d927fec370c4283664c409085",
-  "keyword-improv-0.3.2.rpk": "5c02116edf15203a1cdfc585548e67b38bace6eda5f527ddd8cb2ad84ebe4364",
-  "retell-coach-0.3.2.rpk": "bd160f61a2c05b81980a5f034ce602457b0f3a45bcc520944e3380309aeae053",
-  "shiyu-expression-coach-0.3.2.rpk": "20f6496bc337f4b82a8f472eb34f166c533110fbb765b2da2fcd91037dccf209",
-  "spaced-review-0.3.2.rpk": "b2c0f3a67094fac16424cd72ce23aace6a39a48b54d547ad8b37a8910a04b592",
-  "structured-one-minute-0.3.2.rpk": "e023ed68d353ebee9efeaa0fa632d1020c6942bf786eadf8abf82f79feaaa2c5"
+  "boundary-practice-0.4.0.rpk": "37668c4fa0846469cfcb578a01990829d506e64f7e47cb6d943376d8777c00f2",
+  "exhibit-guide-0.4.0.rpk": "4c48a398d690be6910d98e0a365415c37c5f078ece18a704e00aac3b378e568a",
+  "interview-followup-0.4.0.rpk": "d52119bb682bd2bcf186755953b36d741afc41e90e8c0f85db6698e56f9293ca",
+  "keyword-improv-0.4.0.rpk": "c83a52d1e3fcec881e3956f7c7c9c960389e89192b0dae0477ee34598f18d8a0",
+  "retell-coach-0.4.0.rpk": "3e040e83e72687a2b016397ec8ca197ac9afbfb8272457ea2fa27f8da9d3ec1a",
+  "shiyu-expression-coach-0.4.0.rpk": "45ae1159b3f4c02566e890c7a0fad0833d9fa4614d28494572ccc20807745b69",
+  "spaced-review-0.4.0.rpk": "c4a1169f7852e36aa9bf57c09a1c09159d8948f7d8d0306dad543fae2cdfb639",
+  "speech-judge-0.4.0.rpk": "6fce15b5c2e1cc3e6d616d9b1088383a279bbe8b7bc92c97b7ec961b4caee83e",
+  "structured-one-minute-0.4.0.rpk": "49c4af9d5988533cc51a1c41ef89f6cff2839a38abdc83cb2a70d37370193364",
+  "team-assessment-0.4.0.rpk": "a5513698c3ce6a0d13583952a40a62a66a5bf8e0a18ed5d7ba7cfbfc8e77d362",
+  "viewpoint-debate-0.4.0.rpk": "e1ba3c09680d3a9ff6b6189dd89f0e3dff0f97b259672e2cb6de20085213d18a"
 }

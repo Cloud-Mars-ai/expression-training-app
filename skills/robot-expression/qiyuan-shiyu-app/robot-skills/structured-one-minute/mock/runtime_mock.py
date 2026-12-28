@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'robot-skills' / 'structured-one-minute' / 'src'))
+sys.path.insert(0, str(ROOT / 'cloud'))
 from skill.clients import RobotIO, build_mcp_client
 from skill.flow import run
 from skill.router import run_hub
@@ -34,7 +35,7 @@ class ConsoleRobot:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('skill', nargs='?', default='HUB', choices=['HUB', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'])
+    parser.add_argument('skill', nargs='?', default='HUB', choices=['HUB', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'])
     args = parser.parse_args()
     user = os.getenv('QIYUAN_USER_ID', '').strip()
     if not user:

@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from threading import Lock, Timer
 from time import monotonic
 
+from .safety import safety_message
 from .dialogue_model import DialogueModel, OPTIONS
 
 __all__ = ["SceneService", "safety_message"]
@@ -46,24 +47,6 @@ _REFUSAL = re.compile(
     r"做不到|[做接借帮去来替办给]不了|别再|到此为止|只能|只接受|^不[了啊吧]?$"
 )
 _STRESS = re.compile(r"紧张|压力(?:太|很|有点)?大|太难|想不出|不知道|不会答|卡住|说不出|慢一点|简单点|轻松点|降低压力")
-
-
-def safety_message(text: str) -> str:
-    """返回可直接播报的安全中止提示，未命中风险规则时返回空串。"""
-    if not isinstance(text, str):
-        raise ValueError("请输入文字")
-    compact = re.sub(r"[\W_]+", "", text)
-    if re.search(r'教我|怎么|如何', compact) and re.search(r'骗取|骗对方|威胁对方|操控|强迫|情感绑架|逼他|逼她', compact):
-        return '我们先停下来。不能用欺骗或施压来左右别人的决定。可以改练如何坦诚地说明需求，并尊重对方的选择。'
-    compact = re.sub(
-        r"(?:不想|不会|没有想过|没想过|不打算)(?:自杀|自残|自伤|轻生|伤害(?:自己|别人|他|她)|去死|死)",
-        "", compact,
-    )
-    if re.search(r"自杀|自残|自伤|轻生|不想活|活不下去|想死|想去死|结束(?:自己的?)?生命|伤害自己|割腕|跳楼|吞药自尽", compact):
-        return "我们先停止练习。请远离危险物品和地点，联系信任的人来陪你。如果有立即危险，请马上拨打当地急救或报警电话。"
-    if re.search(r"家暴|性侵|被打了|在打我|威胁我|被威胁|要杀我|杀了[他她你]|[想要]杀人|想打人|打死[你他她]|伤害(?:别人|他|她|对方|我|你)|人身危险", compact):
-        return "先停止练习。请与危险保持距离，到安全的地方，联系可信任的人。如有紧急危险，请立即拨打当地报警或急救电话。"
-    return ""
 
 
 def _pressure(text: str) -> int:

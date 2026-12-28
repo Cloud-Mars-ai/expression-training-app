@@ -1,124 +1,62 @@
-# 拾语表达教练融合版 0.3.2
+# 拾语表达教练融合版 0.4.0｜启元 Q1 / T1 预适配
 
-这是面向启元 Q1/T1 的预适配交付包。当前目标是让甲方可以把 `.rpk` 导入机器人后，再注入训练服务配置进行真机联调；**本工程尚未连接 Q1/T1，也尚未完成 PrimeConsole 导入、真机运行或公网部署验证**。
+[二期四项联调 ZIP](dist/拾语二期-四项真机联调-0.4.0.zip) · [安装包目录](dist/0.4.0/) · [甲方联调步骤](DELIVERY.md) · [二期逐项设计](docs/二期Skill设计.md) · [验证记录](docs/交付验证.md) · [校验清单](SHA256SUMS.json)
 
-## 本次交付内容
+**建议先单独导入 S9 演讲评委**，手动启动并验证播报、收音和反馈，不需要先配置拾语训练服务。本版共 10 项训练、11 个 App 包：统一入口覆盖 S1–S9，S10 面向团队，单独启动。`dist/` 根目录的 0.3.2 为历史版本，请勿混装。
 
-- 统一入口 App：复述、结构化表达、面试追问、边界对练、关键词即兴、复习提醒。
-- 六个可独立安装的单项 App。
-- 机器人端网络调用统一走注入的 `robot.http_post`，请求超时固定为 10 秒。
-- 训练前提示数据使用范围：只上传语音转写文字，不上传录音；用户说“退出”可结束。
-- `skill.md` 使用英文包名；`cfg/pkg.yaml` 使用 `pkg_type: app`；包内使用大写 `README.md`。
-- 远程训练服务强制使用 HTTPS 和令牌；真实地址、令牌、模型密钥均不写入源码或 `.rpk`。
-- S6 复习在没有预置练习者标识时，支持通过口头昵称/编号生成匿名稳定标识，不保存原昵称/编号。
-- 七个包的触发词已经拆分，避免统一入口和单项入口互相误触发。
+0.4.0 新增 S7–S10，并按首轮意见将所有包内导入改为 `from src.shiyu_…`。本地已验证包结构、模拟机器人对话和回环 HTTP 服务；尚未完成 PrimeConsole 导入、真机启用、语音唤起或公网部署。**本机处理**指机器人拿到转写后，拾语代码可以本地完成练习，不等于机器人自身的 ASR/TTS 无需联网。
 
-## 安装包位置
+## 安装包与候选触发词
 
-构建产物在 `dist/`：
+| 编号 | 安装包 | 触发词（二选一） | 依赖 |
+|---|---|---|---|
+| HUB | [拾语表达教练](dist/0.4.0/shiyu-expression-coach-0.4.0.rpk) | 启动拾语表达训练、打开拾语表达教练 | 随所选项目 |
+| S1 | [复述教练](dist/0.4.0/retell-coach-0.4.0.rpk) | 拾语复述教练、启动拾语复述 | 训练服务 |
+| S2 | [一分钟结构化表达](dist/0.4.0/structured-one-minute-0.4.0.rpk) | 拾语一分钟表达、启动拾语结构化表达 | 训练服务 |
+| S3 | [面试连环追问](dist/0.4.0/interview-followup-0.4.0.rpk) | 拾语面试追问、启动拾语面试追问 | 训练服务 |
+| S4 | [拒绝与边界对练](dist/0.4.0/boundary-practice-0.4.0.rpk) | 拾语边界练习、启动拾语边界练习 | 训练服务 |
+| S5 | [即兴关键词](dist/0.4.0/keyword-improv-0.4.0.rpk) | 拾语关键词即兴、启动拾语关键词即兴 | 训练服务 |
+| S6 | [到期复习](dist/0.4.0/spaced-review-0.4.0.rpk) | 拾语复习、启动拾语复习 | 训练服务、匿名标识 |
+| S7 | [讲解员训练](dist/0.4.0/exhibit-guide-0.4.0.rpk) | 拾语讲解员、启动拾语展馆讲解 | 本机 |
+| S8 | [观点对练](dist/0.4.0/viewpoint-debate-0.4.0.rpk) | 拾语观点对练、启动拾语辩论 | 本机 |
+| S9 | [演讲评委](dist/0.4.0/speech-judge-0.4.0.rpk) | 拾语演讲评委、启动拾语演讲 | 本机 |
+| S10 | [团队表达考核](dist/0.4.0/team-assessment-0.4.0.rpk) | 拾语团队考核、启动拾语团队考核 | 口头汇总本机；CSV 导出可选 |
 
-| 包 | 触发词 | 用途 |
-|---|---|---|
-| `shiyu-expression-coach-0.3.2.rpk` | `启动拾语表达训练`、`打开拾语表达教练` | 统一入口 |
-| `retell-coach-0.3.2.rpk` | `拾语复述教练`、`启动拾语复述` | 听短文复述 |
-| `structured-one-minute-0.3.2.rpk` | `拾语一分钟表达`、`启动拾语结构化表达` | 一分钟结构化表达 |
-| `interview-followup-0.3.2.rpk` | `拾语面试追问`、`启动拾语面试追问` | 面试连续追问 |
-| `boundary-practice-0.3.2.rpk` | `拾语边界练习`、`启动拾语边界练习` | 拒绝与边界表达 |
-| `keyword-improv-0.3.2.rpk` | `拾语关键词即兴`、`启动拾语关键词即兴` | 关键词即兴表达 |
-| `spaced-review-0.3.2.rpk` | `拾语复习`、`启动拾语复习` | 到期复习与复测 |
+App 采用一次启动、一场会话。建议一次只启用一个入口。话术为候选值，是否支持用语音直接启动 App 由启元固件决定。统一入口内可说“切换到演讲”“换人”或“退出”。本目录使用融合版 S1–S10 编号，不对应上一级 12 项引导原型的 S01–S12。
 
-首次真机联调建议**只导入统一入口包**，确认主流程后再导入单项包。不要在同一轮测试中同时启用统一入口和多个单项包，以减少平台唤醒规则差异造成的干扰。
+## 训练服务配置（S1–S6 和 S10 可选导出）
 
-## 训练服务配置
+机器人端依次尝试环境变量、`robot.get_skill_config()`、`robot.get_config()`、`robot.skill_config`。支持返回字典及要求传入键名的 getter，真实注入方式仍需启元确认。`.env.example` 是示例，不会自动加载。
 
-机器人端必须得到以下配置。启元资料包未明确唯一的配置注入 API，因此代码兼容以下路径：
+| 配置 | 用途 |
+|---|---|
+| `QIYUAN_ROBOT_MODEL` | 建议按设备填 `t1` 或 `q1`；如能取得 T1 形态则区分双足和四足。 |
+| `QIYUAN_MCP_URL` | 机器人可达的 HTTPS 地址，路径 `/mcp`。本仓库没有可直接使用的公网地址。 |
+| `QIYUAN_MCP_TOKEN` | 和服务端一致的随机令牌，私下配置，不写进 RPK、日志或群聊。 |
+| `QIYUAN_USER_ID` | 可用 `shiyu-qa-001` 测试。留空使用访客；S6 要求口述昵称或编号，只发送其摘要。共享设备不宜多人共用同一标识。 |
+| `QIYUAN_TEAM_EXPORT` | 默认 `0`。仅机器人和服务器均设为 `1`，并且主持人确认后，才可成功导出 CSV。 |
+| `QIYUAN_DATA_DIR` | 服务端存储目录，默认 `cloud/data`；实际部署请改到代码库外的受控持久目录，勿公开或提交数据。 |
 
-1. 运行环境变量；
-2. `robot.get_skill_config()` 返回的字典；
-3. `robot.get_config()` 返回的字典；
-4. `robot.skill_config` 字典。
+### 启动服务
 
-至少需要：
-
-```text
-QIYUAN_MCP_URL=https://甲方部署的域名或网关/mcp
-QIYUAN_MCP_TOKEN=与服务端一致的随机令牌
-QIYUAN_ROBOT_MODEL=q1 或 t1
-QIYUAN_USER_ID=可选的稳定匿名练习者标识
-```
-
-注意：
-
-- `QIYUAN_MCP_URL` 不能使用机器人本机默认地址 `http://127.0.0.1:8788/mcp`。
-- 远程地址必须是 HTTPS，并且必须配置令牌。
-- 令牌不能写入 `.rpk`、GitHub 或日志。
-- `QIYUAN_USER_ID` 为空时，S1–S5 使用一次性访客标识；S6 会要求用户说昵称或编号，并只生成匿名摘要。
-- 若平台实际配置 API 不是以上形式，请甲方提供真实 API 形态或报错日志，再针对性调整。
-
-`.env.example` 仅是字段示例，程序不会自动把该文件当作配置加载。
-
-## 服务端部署
-
-云端服务源码在 `cloud/`，入口为 `cloud/run_server.py`。服务端 HTTP 模式启动前必须设置 `QIYUAN_MCP_TOKEN`：
+在 Windows、Python 3.12 的独立环境中，进入本目录。以下命令假定已通过安全方式设置了服务端 `QIYUAN_MCP_TOKEN`：
 
 ```powershell
-$env:QIYUAN_MCP_TOKEN='请替换为随机令牌'
-$env:QIYUAN_BIND_HOST='127.0.0.1'
-$env:QIYUAN_BIND_PORT='8788'
-.venv312/Scripts/python.exe cloud/run_server.py
+python -m pip install -r cloud/requirements-lock.txt
+python cloud/run_server.py --host 127.0.0.1 --port 8788
 ```
 
-生产或甲方联调环境应由受控 HTTPS 网关/反向代理对外提供 `https://.../mcp`，后端服务可以继续监听本机地址。当前没有在本工程中提供可用公网域名和令牌，不能直接把示例值填到机器人端。
+在受控网关对外提供 HTTPS，转发 `/mcp` 及 Bearer 头。`/health` 仅说明进程存活，不验证鉴权。不能把服务器回环地址填到机器人。远程服务需 HTTPS 和令牌，App 仅通过 `robot.http_post` 请求，超时参数为 10 秒。S10 写入 `QIYUAN_DATA_DIR/team-reports/`，不提供公网下载接口。按需隔离团队的服务实例与令牌，限制报表目录权限并及时清理。
 
-## 本地静态/模拟验证
-
-已准备 Python 3.12 依赖环境时，可执行：
+## 开发与复测
 
 ```powershell
-.venv312/Scripts/python.exe -m unittest discover -s tests -v
-.venv312/Scripts/python.exe build.py
+python -m compileall -q cloud robot-skills tests scripts build.py
+python build.py
+python scripts/verify_rpk.py
+python -I -X utf8 scripts/smoke_phase2.py
+python -m unittest discover -s tests -v
+python robot-skills/structured-one-minute/mock/runtime_mock.py S9
 ```
 
-本地模拟器：
-
-```powershell
-.venv312/Scripts/python.exe robot-skills/structured-one-minute/mock/runtime_mock.py HUB
-```
-
-模拟器用键盘输入替代 ASR，用 `y` 替代触摸。它只用于验证业务流程，不代表机器人 SDK、网络栈或固件行为已经通过真机验收。
-
-## 甲方真机联调顺序
-
-1. 确认测试设备为 Q1/T1 及具体固件版本，并确认当前固件允许导入 `app` 类型 `.rpk`。
-2. 先只导入 `dist/shiyu-expression-coach-0.3.2.rpk`。
-3. 配置甲方可达的 HTTPS MCP 地址和令牌，确认机器人能够访问该地址。
-4. 先说 `启动拾语表达训练`，验证播报、ASR、触摸/动作和网络请求。
-5. 依次验证：结构化表达、复述、面试追问、边界练习、关键词即兴、复习登记。
-6. 若需要使用复习历史，给测试练习者配置稳定的 `QIYUAN_USER_ID`，或在 S6 中完成一次口头登记。
-7. 记录导入错误、启动日志、`http_post` 报错文本、HTTP 状态码和机器人型号/固件，回传给开发方。
-
-### 重点验收点
-
-- `skill.md` 的 `name` 是英文包名，不是中文名称。
-- 包根目录直接包含 `skill.md`、`cfg/`、`src/`。
-- `cfg/pkg.yaml` 的 `pkg_type` 为 `app`。
-- 训练前能够听到数据上传告知。
-- 远程调用没有回退到 `urllib` 或机器人本机默认地址。
-- S6 不会因缺少 `QIYUAN_USER_ID` 直接崩溃退出。
-- Q1/T1 的动作 ID、ASR 返回结构、`robot.http_post` 真实签名及配置注入方式仍必须以真机/SDK 实际结果为准。
-
-## 安全和隐私边界
-
-- 机器人端只把训练需要的转写文字发送给训练服务，不主动上传录音。
-- 练习者原昵称/编号不提交到服务端，S6 只提交匿名摘要 ID。
-- 训练服务令牌与模型 API 密钥不进入安装包。
-- 这是技术预适配包，不构成已经完成真机验收、生产安全评估或公网部署的声明。
-
-## 文件说明
-
-- `build.py`：重新生成七个 `.rpk`。
-- `robot-skills/structured-one-minute/src/`：机器人端通用入口、网络适配、训练流程和统一路由。
-- `cloud/`：MCP 训练服务源码与题库。
-- `docs/交付验证.md`：甲方问题对应修复、静态检查和真机验收记录。
-- `docs/新增模块接入.md`：新增训练模块的接入约定。
-- `SHA256SUMS.json`：当前 `dist/` 安装包 SHA-256 清单。
+模拟器用键盘代替 ASR，`y` 代替摸头。`build.py` 生成版本目录与校验清单。审核收到的安装包请**先运行校验，不要先重建**。二期流程和题卡在 [advanced.py](robot-skills/structured-one-minute/src/skill/advanced.py)，打包时将共用的安全中止规则复制到包内。团队导出见 [team.py](cloud/qiyuan_cloud/team.py)。测试目录包含独立规则、解包入口、模拟设备和本地 HTTP 集成测试。
