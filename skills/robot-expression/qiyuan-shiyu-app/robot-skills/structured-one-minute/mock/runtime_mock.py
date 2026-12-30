@@ -18,6 +18,8 @@ class ConsoleRobot:
 
     def wait(self, event: str, timeout: float) -> bool:
         if event == 'touch':
+            if timeout < 1:
+                return False
             return input('模拟摸头请按 y 后回车，直接回车结束  ').strip().lower() == 'y'
         if event == 'asr_heard':
             self.text = input(f'你的回答（模拟 {timeout} 秒）  ')
@@ -27,9 +29,9 @@ class ConsoleRobot:
     def get_asr_result(self) -> dict:
         return {'text': self.text}
 
-    def http_post(self, url, body, headers, timeout):
+    def http_post(self, url, params=None, headers=None, body=None):
         import httpx
-        response = httpx.post(url, content=body, headers=headers, timeout=timeout)
+        response = httpx.post(url, content=body, headers=headers, timeout=10)
         return {'status_code': response.status_code, 'body': response.text}
 
 

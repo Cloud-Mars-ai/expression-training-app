@@ -28,7 +28,7 @@ class LocalPracticeTests(unittest.TestCase):
 
     def test_evidence_matches_real_window_and_text(self):
         robot = Mock()
-        robot.listen.return_value = {'transcript': '我建议把会议改成十分钟。'}
+        robot.listen.return_value = {'transcript': '我建议把会议改成十分钟。我讲完了'}
         with patch('skill.advanced.time.monotonic', side_effect=[1.5, 3.75]):
             answer = capture(robot, 60, 'team-01-2')
         hit = evidence([answer], '十分钟')
@@ -38,9 +38,9 @@ class LocalPracticeTests(unittest.TestCase):
 
     def test_late_and_failed_asr_not_scored(self):
         robot = Mock()
-        robot.listen.return_value = {'transcript': '建议开会先发议程'}
-        with patch('skill.advanced.time.monotonic', side_effect=[1, 62]):
-            self.assertIsNone(capture(robot, 60, 'team-01-1'))
+        robot.listen.return_value = {'transcript': '建议开会先发议程我讲完了'}
+        with patch('skill.advanced.time.monotonic', side_effect=[1, 64]):
+            self.assertIsNone(capture(robot, 60, 'team-01-1', single_window=True))
         robot.listen.side_effect = RuntimeError('SDK error')
         with self.assertRaises(EndRound):
             capture(robot, 60, 'team-01-1')
@@ -56,9 +56,9 @@ class LocalPracticeTests(unittest.TestCase):
         self.assertTrue(evidence([segment('把线绷直，对面能听见')], EXHIBITS[1][3]))
 
     def test_generic_speech_and_misplaced_closing(self):
-        for text in ('这件事情很重要，我们需要重视它。', '总之这很好，学校食堂有很多不同的饭菜可供挑选。'):
+        for text in ('我建议大家重视这件事情。', '总之这很好，学校食堂有很多不同的饭菜可供挑选。'):
             robot = Mock()
-            robot.listen.return_value = {'transcript': text}
+            robot.listen.return_value = {'transcript': text + '我讲完了'}
             self.assertTrue(speech(robot, SPEECHES[0]))
             tip = robot.speak.call_args.args[0]
             self.assertIn('还没识别到', tip)
@@ -70,7 +70,7 @@ class LocalPracticeTests(unittest.TestCase):
         for text in ('', '会议', '因为会议所以会议比如会议', '例如图书馆有十个人', '这是今天的会议主题'):
             self.assertIsNone(team_row(segment(text)))
         text = '我建议开会前先发材料，因为大家能先阅读，例如上周节省了十分钟'
-        self.assertIsNone(team_row(segment(text, 60001)))
+        self.assertIsNone(team_row(segment(text, 62001)))
         self.assertEqual(team_row(segment(text)), {'window_ms': 1250, 'proposal': 1, 'reason': 1, 'example': 1})
 
     def test_export_disabled_and_strict_shape(self):
@@ -103,6 +103,6 @@ class LocalPracticeTests(unittest.TestCase):
 
         device = Device()
         with patch.dict(os.environ, QIYUAN_ROBOT_MODEL=''):
-            self.assertEqual(_runtime_setting(device, 'QIYUAN_ROBOT_MODEL'), 't1')
-            self.assertEqual(RobotIO(device)._animation_candidates('cheer'), [31])
+            self.assertEqual(_runtime_setting(device, 'QIYUAN_ROBOT_MODEL'), '')
+            self.assertEqual(RobotIO(device)._animation_candidates('cheer'), [])
             RobotIO(device).action('cheer')

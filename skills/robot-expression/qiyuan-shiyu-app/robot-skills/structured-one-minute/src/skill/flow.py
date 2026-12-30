@@ -1,13 +1,14 @@
 from .clients import McpError
-from .router import TrainingExit, SwitchTraining, check_command
+from .router import TrainingExit, SwitchTraining, RETRY, choose
+from .advanced import hear_answer, EndRound, FINISH, HINTS, run_local
+from .offline import offline_practice
 
 
 def listen(robot_io, seconds):
     for attempt in range(2):
         if attempt:
             robot_io.speak('刚才没听清，请再说一次。')
-        text = robot_io.listen(seconds)['transcript'].strip()
-        check_command(text)
+        text, _, _ = hear_answer(robot_io, seconds, seconds >= 30)
         if text.strip(' ，。！？!?'):
             return text
     return ''
@@ -30,12 +31,19 @@ def practice(robot_io, call, skill, hub=False):
     for index in range(1 if review else 2):
         task = call('pick_exercise', skill_id=skill, exclude_task_id=previous, card_id=retry_card)
         previous = task['task_id']
-        robot_io.speak(task['voice_prompt'])
-        robot_io.sleep(task['prep_seconds'])
-        robot_io.speak('请开始。')
         try:
+            robot_io.speak(task['voice_prompt'])
+            robot_io.sleep(task['prep_seconds'])
+            robot_io.speak('请开始。' + FINISH)
             text = listen(robot_io, task['answer_seconds'])
-        except BaseException:
+            if text in HINTS:
+                robot_io.speak('请根据题目用自己的话回答。' + FINISH)
+                text = listen(robot_io, task['answer_seconds'])
+                if text in HINTS:
+                    text = ''
+            if text:
+                robot_io.speak('我整理一下，稍等。')
+        except Exception:
             # 切换、退出或听写异常时撤销未提交任务。
             try:
                 call('cancel_exercise', task_id=previous)
@@ -45,11 +53,12 @@ def practice(robot_io, call, skill, hub=False):
         if not text:
             call('cancel_exercise', task_id=previous)
             return
-        robot_io.speak('我整理一下，稍等。')
         result = call('evaluate_attempt', task_id=previous, transcript=text)
         if result.get('status') == 'stopped':
             robot_io.speak(result['tts'])
             return 'stopped'
+        if not hub and not review and not index:
+            robot_io.arm_touch()
         robot_io.action('cheer')
         robot_io.speak(result['priority_correction_tts'])
         if index == 0:
@@ -58,8 +67,10 @@ def practice(robot_io, call, skill, hub=False):
             return
         if hub:
             robot_io.speak('可以说再练一次来重答这题，或说换一题。也可以说切换到加项目名称，或退出。')
-            command = listen(robot_io, 20).strip(' ，。！？!?')
-            if command in ('再练一次', '重练', '再来一次'):
+            command, _, _ = hear_answer(robot_io, 20, False)
+            if choose(command):
+                raise SwitchTraining(choose(command))
+            if command in RETRY:
                 retry_card = task['card_id']
                 continue
             if command in ('换一题', '下一题'):
@@ -75,13 +86,13 @@ def dialogue(robot_io, call, skill):
     session = scene['session_id']
     try:
         for attempt in range(2):
-            robot_io.speak(scene['tts'])
+            robot_io.speak(scene['tts'] + FINISH)
             for turn in range(5):
                 text = listen(robot_io, 45)
-                if text.strip('，。！？') in ('提示', '给我提示', '给点提示'):
+                if text in HINTS:
                     robot_io.speak(call('get_hint', session_id=session)['tts'])
                     text = listen(robot_io, 45)
-                if not text:
+                if not text or text in HINTS:
                     return
                 if skill == 'S3' and turn == 0:
                     robot_io.speak('嗯，我想想。')
@@ -92,6 +103,8 @@ def dialogue(robot_io, call, skill):
                     return 'stopped'
                 if reply['status'] == 'finished':
                     break
+            if not attempt:
+                robot_io.arm_touch()
             robot_io.speak(call('coach_review', session_id=session)['tts'])
             robot_io.action('cheer')
             if attempt:
@@ -116,12 +129,15 @@ def run(robot_io, client, skill, user_id, hub=False):
     robot_io.action('greet')
     try:
         if skill in ('S7', 'S8', 'S9', 'S10'):
-            from .advanced import run_local
             result = run_local(robot_io, client, skill, hub)
+        elif not client.configured():
+            result = offline_practice(robot_io, skill)
         elif skill in ('S3', 'S4'):
             result = dialogue(robot_io, call, skill)
         else:
             result = practice(robot_io, call, skill, hub=hub)
+    except EndRound:
+        return 'stopped'
     except TrainingExit:
         if hub:
             raise
@@ -140,6 +156,6 @@ def run(robot_io, client, skill, user_id, hub=False):
         else:
             robot_io.speak('训练服务暂时无法连接，请稍后再试。')
         return 'error'
-    if not hub:
+    if not hub and result != 'stopped':
         robot_io.speak('今天就练到这里，下次见。')
     return result

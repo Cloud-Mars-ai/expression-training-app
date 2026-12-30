@@ -32,10 +32,15 @@ class Robot:
 
     def wait(self, kind, timeout):
         self.events.append((kind, timeout))
+        if kind == 'touch' and timeout < 1:
+            return False
         if kind == 'touch':
             return next(self.touches, False)
         if kind == 'asr_heard':
             self.text = next(self.answers, '')
+            # Existing fixtures are full speaking turns. Multievent tests feed raw events separately.
+            if timeout >= 30 and self.text and self.text not in ('退出。', '退出', '提示', '跳过') and not self.text.startswith('切换到'):
+                self.text += '我讲完了'
             return bool(self.text)
         return True
 
@@ -46,10 +51,17 @@ class Robot:
         self.actions.append(number)
         return True
 
-    def http_post(self, url, body, headers, timeout):
+    def is_charging(self):
+        return False
+
+    def is_held(self):
+        return False
+
+    def http_post(self, url, params=None, headers=None, body=None):
+        assert params is None and isinstance(body, str) and isinstance(headers, dict)
         import httpx
-        response = httpx.post(url, content=body, headers=headers, timeout=timeout)
-        return {'status_code': response.status_code, 'body': response.text}
+        response = httpx.post(url, content=body, headers=headers, timeout=10)
+        return {'ok': response.is_success, 'status_code': response.status_code, 'body': response.text, 'headers': dict(response.headers)}
 
 
 class PackageTests(unittest.TestCase):
@@ -103,25 +115,16 @@ class PackageTests(unittest.TestCase):
                     self.assertNotIn('import sys', source)
                     self.assertNotIn('sys.path', source)
                     self.assertNotRegex(source, r'\bio\s*=')
-            self.assertIn('http_post', archive.read('src/' + next(n for n in archive.namelist() if n.endswith('/clients.py')).split('/')[1] + '/clients.py').decode('utf-8'))
+            self.assertEqual(archive.read('src/main.py'), archive.read('main.py'))
+            self.assertIn('http_post', archive.read('main.py').decode())
+            self.assertNotIn('src/__init__.py', archive.namelist())
             archive.extractall(tmp)
-            env = {'QIYUAN_USER_ID': '' if guest else self.id(), 'QIYUAN_MCP_URL': '' if local else self.url,
+            env = {'QIYUAN_ALLOW_MOTION': '1', 'QIYUAN_USER_ID': '' if guest else self.id(), 'QIYUAN_MCP_URL': '' if local else self.url,
                    'QIYUAN_TEAM_EXPORT': '1' if export else '0',
                    'QIYUAN_MCP_TOKEN': '' if local else token, 'QIYUAN_ROBOT_MODEL': model}
             before = sys.path.copy()
-            saved = {name: obj for name, obj in sys.modules.items() if name == 'src' or name.startswith('src.')}
-            for name in saved:
-                del sys.modules[name]
-            sys.path.insert(0, tmp)
-            try:
-                with patch.dict(os.environ, env):
-                    entry = runpy.run_path(str(Path(tmp) / 'src/main.py'), init_globals={'robot': bot, 'log': lambda _: None}, run_name='__main__')
-            finally:
-                sys.path[:] = before
-                for name in list(sys.modules):
-                    if name == 'src' or name.startswith('src.'):
-                        del sys.modules[name]
-                sys.modules.update(saved)
+            with patch.dict(os.environ, env), patch('time.sleep'):
+                entry = runpy.run_path(str(Path(tmp) / 'main.py'), init_globals={'robot': bot}, run_name='app')
             self.assertEqual(entry['SKILL_ID'], skill)
             self.assertEqual(sys.path, before)
         return bot
@@ -157,10 +160,10 @@ class PackageTests(unittest.TestCase):
 
     def test_review(self):
         declined = self.play('S6')
-        self.assertEqual(declined.events, [('touch', 15)])
+        self.assertEqual(declined.events, [('motion_idle', 15), ('touch', 15)])
         first = self.play('S6', ['我认为应该先试试看。'], [True])
         self.assertEqual(first.actions, [3001, 3008], first.spoken)
-        self.assertFalse(self.play('S6').events)
+        self.assertEqual(self.play('S6').events, [('motion_idle', 15)])
         registered = self.play('S6', ['小明', '我认为应该先试试看。'], [True], guest=True)
         self.assertEqual(registered.actions, [3001, 3008], registered.spoken)
         self.assertTrue(any('练习者标识' in line for line in registered.spoken))
@@ -178,7 +181,7 @@ class PackageTests(unittest.TestCase):
         original_prompt = next(line for line in original.spoken if '请用' in line)
         self.assertNotIn(original_prompt, retry.spoken)
         self.assertEqual(retry.actions, [3001, 3008])
-        self.assertFalse(self.play('S6').events)
+        self.assertEqual(self.play('S6').events, [('motion_idle', 15)])
 
     def test_t1(self):
         for form, cheer in [('biped', 31), ('quadruped', 26)]:
@@ -202,7 +205,7 @@ class PackageTests(unittest.TestCase):
 
     def test_stop(self):
         bot = self.play('S3', ['退出。'])
-        self.assertEqual(bot.events, [('asr_heard', 45)])
+        self.assertEqual(bot.events, [('motion_idle', 15), ('asr_heard', 45)])
         self.assertNotIn('无法连接', ''.join(bot.spoken))
 
     def test_silence(self):
@@ -213,7 +216,7 @@ class PackageTests(unittest.TestCase):
     def test_unauthorized(self):
         bot = self.play('S2', token='wrong')
         self.assertIn('无法连接', bot.spoken[-1])
-        self.assertFalse(bot.events)
+        self.assertEqual(bot.events, [('motion_idle', 15)])
 
     def test_hub_switch_cancel_and_exit(self):
         import sqlite3
@@ -245,7 +248,8 @@ class PackageTests(unittest.TestCase):
         cases = [('欢迎来到这里', '怎样操作手柄'), ('转动摇把试试', '怎么知道发出电'), ('摇动手柄，灯泡亮起', '摇得更快')]
         for reply, expected in cases:
             with self.subTest(reply=reply):
-                bot = self.play('S7', ['提示', reply, '请观察灯泡的亮度', '拉紧线就能听见声音，请您试试', '对比松紧'], [True], model='t1', local=True)
+                with patch.object(Robot, 'get_t1_robot_form', return_value='biped', create=True):
+                    bot = self.play('S7', ['提示', reply, '请观察灯泡的亮度', '拉紧线就能听见声音，请您试试', '对比松紧'], [True], model='t1', local=True)
                 speech = ''.join(bot.spoken)
                 self.assertIn(expected, speech)
                 self.assertIn('声音展厅', speech)
@@ -311,10 +315,11 @@ class PackageTests(unittest.TestCase):
         sent = []
         original = Robot.http_post
 
-        def send(robot, url, body, headers, timeout):
-            self.assertEqual(timeout, 10)
+        def send(robot, url, params=None, headers=None, body=None):
+            self.assertIsNone(params)
+            self.assertIsInstance(body, str)
             sent.append(json.loads(body)['params']['arguments'])
-            return original(robot, url, body, headers, timeout)
+            return original(robot, url, headers=headers, body=body)
 
         before = set(self.reports.glob('*.csv'))
         with patch.object(Robot, 'http_post', send):
@@ -339,7 +344,7 @@ class PackageTests(unittest.TestCase):
                             ['2', '准备好了', '我建议会议控制在十分钟', '跳过', '不用了']):
                 bot = self.play('S10', answers, export=True)
                 self.assertNotIn('已导出', ''.join(bot.spoken))
-                self.assertEqual(bot.events.count(('asr_heard', 60)), 1)
+                self.assertEqual(bot.events.count(('asr_heard', 60)), 2 if '' in answers else 1)
             post.assert_not_called()
 
     def test_team_auth_and_timeout(self):

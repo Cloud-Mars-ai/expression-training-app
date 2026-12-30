@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED = {"src/main.py", "cfg/pkg.yaml", "skill.md", "README.md", "src/__init__.py"}
-FORBIDDEN = ("urllib", "import sys", "sys.path")
+EXPECTED = {"src/main.py", "cfg/pkg.yaml", "skill.md", "README.md", "main.py"}
+FORBIDDEN = ("urllib", "import sys", "sys.path", "os.urandom", ".replace(")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -41,6 +41,10 @@ def check(path: Path) -> list[str]:
         package_name = ''
         if len(names) != len(archive.namelist()) or archive.testzip():
             errors.append('重复成员或 CRC 错误')
+        if names - EXPECTED:
+            errors.append(f'多余文件: {sorted(names - EXPECTED)}')
+        if {'main.py', 'src/main.py'} <= names and archive.read('main.py') != archive.read('src/main.py'):
+            errors.append('双入口内容不同')
         missing = EXPECTED - names
         if missing:
             errors.append(f"缺少文件: {sorted(missing)}")
@@ -73,11 +77,12 @@ def check(path: Path) -> list[str]:
                     errors.append(f'{name} 含独立的 io')
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom):
-                        mod = node.module or ''
-                        if node.level or (name == 'src/main.py' and not mod.startswith('src.')):
-                            errors.append(f'{name} 包内导入未从 src 开始: {mod}')
-                        if mod.startswith('src.') and not any(mod.replace('.', '/') + ext in names for ext in ('.py', '/__init__.py')):
-                            errors.append(f'{name} 找不到 {mod}')
+                        errors.append(f'{name} 不应依赖其他模块: {node.module}')
+                    if isinstance(node, ast.Import) and any(alias.name not in
+                            ('uuid', 'hashlib', 're', 'os', 'json', 'time') for alias in node.names):
+                        errors.append(f'{name} 存在非白名单导入')
+                    if isinstance(node, ast.Attribute) and node.attr in ('replace', 'urandom'):
+                        errors.append(f'{name} 含已知拦截项 {node.attr}')
                 python_text += text + "\n"
             for token in FORBIDDEN:
                 if token in text:
@@ -89,7 +94,7 @@ def check(path: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("directory", nargs="?", type=Path, default=ROOT / "dist" / "0.4.0")
+    parser.add_argument("directory", nargs="?", type=Path, default=ROOT / "dist" / "0.4.1")
     args = parser.parse_args()
     packages = sorted(args.directory.glob("*.rpk"))
     manifest = json.loads((ROOT / 'SHA256SUMS.json').read_text(encoding='utf8'))

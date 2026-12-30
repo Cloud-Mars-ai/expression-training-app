@@ -1,4 +1,5 @@
 import hashlib
+import uuid
 import re
 
 
@@ -12,7 +13,7 @@ ALIASES = {
     'S7': ('讲解', '展厅', '展馆'), 'S8': ('观点', '辩论'), 'S9': ('演讲', '评委'),
 }
 MENU = '想练复述、结构化表达、面试、拒绝、即兴、复习、讲解、观点对练，还是演讲？也可以说退出。'
-STOP_WORDS = {'退出', '停止', '结束', '不练了', '结束练习', '停止练习', '退出练习', '取消'}
+STOP_WORDS = {'退出', '停止', '结束', '不练', '不想练', '我不想练', '结束练习', '停止练习', '退出练习', '取消'}
 
 
 class TrainingExit(Exception):
@@ -30,6 +31,7 @@ def clean(text):
 
 def choose(text):
     text = clean(text)
+    text = re.sub(r'一分钟(?=演讲)', '', text)
     direct = text.upper()
     if direct in NAMES:
         return direct
@@ -37,14 +39,24 @@ def choose(text):
     return matches[0] if len(matches) == 1 else None
 
 
+RETRY = ('再练一次', '重练', '再来一次', '再练一遍', '再念一遍')
+LOCAL_MENU = '想练讲解、观点对练还是演讲？可以说退出。'
+
+
+def command_text(text):
+    return re.sub(r'[吧了啦]+$', '', re.sub(r'^(?:我要|请|我想)+', '', clean(text)))
+
+
 def check_command(text):
-    text = clean(text)
+    text = command_text(text)
     if text in STOP_WORDS:
         raise TrainingExit()
     if text in ('换一种练习', '切换训练', '返回菜单', '换个训练', '换人', '下一位'):
         raise SwitchTraining('NEW_USER' if text in ('换人', '下一位') else None)
-    if re.match(r'^(?:切换到|切换成|换成|我要练|改练)', text):
-        raise SwitchTraining(choose(text))
+    if text == '切换到':
+        raise SwitchTraining('PENDING')
+    if text.startswith('切换到') and choose(text[3:]):
+        raise SwitchTraining(choose(text[3:]))
 
 
 def register_learner_id(robot_io):
@@ -60,23 +72,40 @@ def register_learner_id(robot_io):
 
 
 def run_hub(robot_io, client, user_id, initial='', stable_user=False):
-    from uuid import uuid4
     from .flow import run
 
-    robot_io.speak('我是拾语表达教练。说切换到加项目名称可以换练习，说换人可以交给下一位。')
+    online = client.configured()
     target = choose(initial)
-    while True:
+    pending = False
+    repeat_menu = False
+    misses = 0
+    while misses < 3:
         try:
             if not target:
-                robot_io.speak(MENU)
-                text = clean(robot_io.listen(20)['transcript'])
+                if not pending:
+                    robot_io.speak('请只说一项，比如演讲。' if misses and not repeat_menu else MENU if online else LOCAL_MENU)
+                repeat_menu = False
+                text = clean(robot_io.listen(4 if pending else 20)['transcript'])
+                split, pending = pending, False
                 if not text:
+                    if split:
+                        continue
                     break
                 check_command(text)
                 target = choose(text)
+                if '团队考核' in text or '团队表达考核' in text or text.upper() == 'S10':
+                    target = None
+                    robot_io.speak('团队表达考核请单独启动。')
                 if not target:
-                    robot_io.speak('请一次选择一个训练项目。')
+                    misses += 1
                     continue
+            if not online and target not in ('S7', 'S8', 'S9'):
+                robot_io.speak('未配置训练服务，请另选本机项目，或单独启动该项目做本机练习。')
+                target = None
+                misses += 1
+                repeat_menu = True
+                continue
+            misses = 0
             if target == 'S6' and not stable_user:
                 robot_io.speak('复习需要练习者标识。请说一个昵称或编号完成登记；也可以直接说其他训练项目。')
                 registration_text = clean(robot_io.listen(20).get('transcript', ''))
@@ -88,17 +117,21 @@ def run_hub(robot_io, client, user_id, initial='', stable_user=False):
                 if alternative and alternative != 'S6':
                     target = alternative
                     continue
-                digest = hashlib.sha256(registration_text.casefold().encode('utf-8')).hexdigest()[:20]
+                digest = hashlib.sha256(registration_text[:64].casefold().encode('utf-8')).hexdigest()[:20]
                 user_id, stable_user = 'learner-' + digest, True
             robot_io.speak('开始' + NAMES[target] + '。')
             status = run(robot_io, client, target, user_id, hub=True)
-            if status in ('error', 'stopped'):
-                break
+            if status == 'stopped':
+                return
+            if status == 'error':
+                online = False
             target = None
         except SwitchTraining as change:
             target = change.target
-            if target == 'NEW_USER':
-                user_id, stable_user, target = 'guest-' + uuid4().hex, False, None
+            if target == 'PENDING':
+                target, pending = None, True
+            elif target == 'NEW_USER':
+                user_id, stable_user, target = 'guest-' + uuid.uuid4().hex[:20], False, None
                 robot_io.speak('已切换到新的访客练习，不使用上一位的复习记录。')
         except TrainingExit:
             break
